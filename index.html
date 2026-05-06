@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paste Diff Viewer</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --panel-soft: #f0f3f6;
+      --text: #1f2933;
+      --muted: #607080;
+      --border: #d9e0e7;
+      --old-bg: #fff0f0;
+      --old-mark: #ffd7d7;
+      --old-text: #8f1d1d;
+      --new-bg: #ecf8ef;
+      --new-mark: #c9efd3;
+      --new-text: #176a30;
+      --line-no: #7b8794;
+      --shadow: 0 8px 30px rgba(31, 41, 51, 0.08);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    button,
+    textarea {
+      font: inherit;
+    }
+
+    .app {
+      width: min(1500px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 24px 0 32px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.2;
+      letter-spacing: 0;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .button {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--text);
+      min-height: 38px;
+      padding: 0 13px;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(31, 41, 51, 0.04);
+    }
+
+    .button.primary {
+      border-color: #2f6fed;
+      background: #2f6fed;
+      color: #fff;
+    }
+
+    .button.copied {
+      border-color: #2f8f4e;
+      color: #176a30;
+      background: #ecf8ef;
+    }
+
+    .button:focus-visible,
+    textarea:focus-visible {
+      outline: 3px solid rgba(47, 111, 237, 0.25);
+      outline-offset: 1px;
+    }
+
+    .input-panel,
+    .viewer,
+    .docs {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+    }
+
+    .input-panel {
+      padding: 14px;
+      margin-bottom: 18px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 230px;
+      resize: vertical;
+      display: block;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      color: var(--text);
+      background: #fbfcfd;
+      line-height: 1.5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 13px;
+      tab-size: 2;
+    }
+
+    .stats {
+      min-height: 20px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .viewer {
+      overflow: hidden;
+    }
+
+    .docs {
+      margin-top: 18px;
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    .docs summary {
+      cursor: pointer;
+      padding: 13px 14px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      user-select: none;
+    }
+
+    .docs-body {
+      border-top: 1px solid var(--border);
+      padding: 14px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .docs-body p {
+      margin: 0 0 10px;
+    }
+
+    .docs-body ul {
+      margin: 0 0 12px 20px;
+      padding: 0;
+    }
+
+    .docs-body li + li {
+      margin-top: 5px;
+    }
+
+    .docs-body code {
+      display: inline-block;
+      max-width: 100%;
+      padding: 2px 5px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: #fbfcfd;
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .empty {
+      padding: 36px 18px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .file {
+      border-top: 1px solid var(--border);
+    }
+
+    .file:first-child {
+      border-top: 0;
+    }
+
+    .file-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 14px;
+      background: var(--panel-soft);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .file-name {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      color: var(--text);
+      overflow-wrap: anywhere;
+    }
+
+    .file-counts {
+      white-space: nowrap;
+    }
+
+    .pair-row,
+    .pane-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .pane-head {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .pane-title {
+      padding: 9px 12px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .pane-title + .pane-title,
+    .pair-row > :nth-child(2) {
+      border-left: 1px solid var(--border);
+    }
+
+    .diff-body {
+      overflow: auto;
+      max-height: 58vh;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 13px;
+      line-height: 1.55;
+      background: #fff;
+    }
+
+    .pair-row {
+      border-bottom: 1px solid rgba(217, 224, 231, 0.7);
+    }
+
+    .cell {
+      min-width: 0;
+      display: flex;
+      align-items: stretch;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      min-height: 24px;
+      width: 100%;
+    }
+
+    .row.placeholder {
+      background: #f9fafb;
+    }
+
+    .row.old {
+      background: var(--old-bg);
+    }
+
+    .row.new {
+      background: var(--new-bg);
+    }
+
+    .line-no {
+      padding: 2px 8px;
+      text-align: right;
+      color: var(--line-no);
+      user-select: none;
+      background: rgba(240, 243, 246, 0.7);
+      border-right: 1px solid rgba(217, 224, 231, 0.75);
+      min-height: 100%;
+    }
+
+    .code {
+      padding: 2px 10px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .old .code {
+      color: var(--old-text);
+    }
+
+    .new .code {
+      color: var(--new-text);
+    }
+
+    .mark-old {
+      background: var(--old-mark);
+      border-radius: 3px;
+    }
+
+    .mark-new {
+      background: var(--new-mark);
+      border-radius: 3px;
+    }
+
+    .hunk {
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      min-height: 26px;
+      width: 100%;
+      color: #52606d;
+      background: #eef3fb;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+    }
+
+    .hunk span {
+      padding: 4px 10px;
+    }
+
+    @media (max-width: 850px) {
+      .app {
+        width: min(100vw - 20px, 760px);
+        padding-top: 14px;
+      }
+
+      .topbar {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .pair-row,
+      .pane-head {
+        grid-template-columns: 1fr;
+      }
+
+      .pane-title + .pane-title,
+      .pair-row > :nth-child(2) {
+        border-left: 0;
+        border-top: 1px solid var(--border);
+      }
+
+      .diff-body {
+        max-height: 42vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="topbar" aria-label="Diff viewer controls">
+      <h1>Paste Diff Viewer</h1>
+      <div class="actions">
+        <button class="button" id="load-sample" type="button">Load Sample</button>
+        <button class="button" id="copy-link" type="button">Copy Link</button>
+        <button class="button" id="clear" type="button">Clear</button>
+        <button class="button primary" id="compare" type="button">Compare</button>
+      </div>
+    </section>
+
+    <section class="input-panel">
+      <textarea id="diff-input" spellcheck="false" aria-label="Paste unified diff"></textarea>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <section class="viewer" id="viewer" aria-live="polite">
+      <div class="empty">Paste a unified diff above, then compare.</div>
+    </section>
+
+    <details class="docs">
+      <summary>Docs</summary>
+      <div class="docs-body">
+        <p>Paste a unified diff into the text area and press Compare. The page accepts normal Git diffs and shorter copied diffs with bare <code>@@</code> hunk headers.</p>
+        <ul>
+          <li><code>Load Sample</code> restores the bundled example.</li>
+          <li><code>Copy Link</code> creates a URL that reopens the page with the current diff loaded.</li>
+          <li><code>Clear</code> empties the input and comparison.</li>
+        </ul>
+        <p>Other apps can open a diff by linking to this file with either query parameter:</p>
+        <ul>
+          <li><code>?diff=&lt;url-encoded-diff&gt;</code></li>
+          <li><code>?diff_b64=&lt;base64url-encoded-diff&gt;</code></li>
+        </ul>
+        <p><code>diff_b64</code> is usually safer for generated links because it handles newlines, symbols, and Unicode text without extra escaping.</p>
+      </div>
+    </details>
+  </main>
+
+  <script>
+    const sampleDiff = `diff --git a/core-concepts/idle-time-detection-and-time-tracking.md b/core-concepts/idle-time-detection-and-time-tracking.md
+@@
+-| Active | The tab is active, and the user is moving the mouse cursor over the tab area (viewport.) The window can be active or inactive.
++| Active | The tab is active, and the user is using the mouse or keyboard in the tab area (viewport.) The window can be active or inactive.
+@@
+-In Ango Hub, time starts being tracked when a user opens a task, and ends when they click on _Save_ ... or _Submit_.
++In Ango Hub, time starts being tracked when a user opens a task. When the user clicks _Save_ ..., the time spent so far is saved on the task, and the timer starts again. When the user clicks _Submit_, the time saved on the task is added to its total duration for the completed stage.
+@@
+ To change the duration after which you consider your project members as being idle, navigate to Settings -> General, then change the number, in seconds, under the _Idle Timeout_ heading:
+ 
++{% hint style="info" %}
++The Idle Timeout setting is available for standard Ango Hub projects. 3D MSFT projects do not show this setting.
++{% endhint %}
++
+@@
+-This occurs because, as mentioned above, time starts when the user opens the task and ends when they click on Submit. Even though in the second session no annotations were created, the timer was not stopped at the end of the first session, as the user had not clicked on Submit. It was instead stopped in the second session.
++This occurs because saving keeps the task in its current stage and stores the time spent so far. When the user later submits the task, the saved time from both sessions is added to the task's total duration for that stage.`;
+
+    const input = document.getElementById('diff-input');
+    const viewer = document.getElementById('viewer');
+    const stats = document.getElementById('stats');
+    const compareButton = document.getElementById('compare');
+    const clearButton = document.getElementById('clear');
+    const sampleButton = document.getElementById('load-sample');
+    const copyLinkButton = document.getElementById('copy-link');
+
+    input.value = getDiffFromUrl() || sampleDiff;
+
+    compareButton.addEventListener('click', render);
+    sampleButton.addEventListener('click', () => {
+      input.value = sampleDiff;
+      render();
+    });
+    copyLinkButton.addEventListener('click', copyCurrentDiffLink);
+    clearButton.addEventListener('click', () => {
+      input.value = '';
+      viewer.innerHTML = '<div class="empty">Paste a unified diff above, then compare.</div>';
+      stats.textContent = '';
+      input.focus();
+    });
+    input.addEventListener('input', debounce(render, 180));
+
+    render();
+
+    function debounce(fn, delay) {
+      let timer = 0;
+      return (...args) => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => fn(...args), delay);
+      };
+    }
+
+    function getDiffFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      const encodedDiff = params.get('diff');
+      if (encodedDiff !== null) {
+        return encodedDiff;
+      }
+
+      const base64Diff = params.get('diff_b64');
+      if (base64Diff !== null) {
+        try {
+          return decodeBase64Url(base64Diff);
+        } catch {
+          stats.textContent = 'Could not decode diff_b64 URL parameter.';
+        }
+      }
+
+      return '';
+    }
+
+    async function copyCurrentDiffLink() {
+      const diff = input.value.trimEnd();
+      const url = new URL(window.location.href);
+      url.search = '';
+      url.hash = '';
+
+      if (diff) {
+        url.searchParams.set('diff_b64', encodeBase64Url(diff));
+      }
+
+      const link = url.toString();
+      try {
+        await navigator.clipboard.writeText(link);
+        showCopiedState('Copied');
+      } catch {
+        window.prompt('Copy diff link', link);
+      }
+    }
+
+    function encodeBase64Url(text) {
+      const bytes = new TextEncoder().encode(text);
+      let binary = '';
+      for (const byte of bytes) {
+        binary += String.fromCharCode(byte);
+      }
+      return btoa(binary)
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/g, '');
+    }
+
+    function decodeBase64Url(text) {
+      const normalized = text
+        .replace(/-/g, '+')
+        .replace(/_/g, '/')
+        .padEnd(Math.ceil(text.length / 4) * 4, '=');
+      const binary = atob(normalized);
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+
+    function showCopiedState(label) {
+      const original = copyLinkButton.textContent;
+      copyLinkButton.textContent = label;
+      copyLinkButton.classList.add('copied');
+      window.setTimeout(() => {
+        copyLinkButton.textContent = original;
+        copyLinkButton.classList.remove('copied');
+      }, 1400);
+    }
+
+    function render() {
+      const diff = input.value.trimEnd();
+      if (!diff.trim()) {
+        viewer.innerHTML = '<div class="empty">Paste a unified diff above, then compare.</div>';
+        stats.textContent = '';
+        return;
+      }
+
+      const files = parseUnifiedDiff(diff);
+      if (!files.length) {
+        viewer.innerHTML = '<div class="empty">No diff hunks found. Paste a unified diff that contains lines starting with +, -, or space after an @@ header.</div>';
+        stats.textContent = '0 files';
+        return;
+      }
+
+      viewer.replaceChildren(...files.map(renderFile));
+      const additions = files.reduce((sum, file) => sum + file.additions, 0);
+      const deletions = files.reduce((sum, file) => sum + file.deletions, 0);
+      stats.textContent = `${files.length} file${files.length === 1 ? '' : 's'} · ${additions} addition${additions === 1 ? '' : 's'} · ${deletions} deletion${deletions === 1 ? '' : 's'}`;
+    }
+
+    function parseUnifiedDiff(diffText) {
+      const files = [];
+      const lines = diffText.split(/\r?\n/);
+      let file = null;
+      let hunk = null;
+      let oldLine = 1;
+      let newLine = 1;
+
+      for (const rawLine of lines) {
+        const line = normalizeDiffLine(rawLine);
+        const fileMatch = line.match(/^diff --git\s+a\/(.+?)\s+b\/(.+)$/);
+        if (fileMatch) {
+          file = createFile(fileMatch[2]);
+          files.push(file);
+          hunk = null;
+          oldLine = 1;
+          newLine = 1;
+          continue;
+        }
+
+        const oldFileMatch = line.match(/^---\s+(?:a\/)?(.+)$/);
+        const newFileMatch = line.match(/^\+\+\+\s+(?:b\/)?(.+)$/);
+        if (!file && (oldFileMatch || newFileMatch)) {
+          file = createFile(oldFileMatch?.[1] || newFileMatch?.[1] || 'Untitled file');
+          files.push(file);
+        } else if (file && newFileMatch && newFileMatch[1] !== '/dev/null') {
+          file.name = newFileMatch[1];
+        }
+
+        const hunkMatch = line.match(/^@@(?:\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?)?(?:\s.*@@)?$/);
+        if (hunkMatch) {
+          if (!file) {
+            file = createFile('Untitled file');
+            files.push(file);
+          }
+          oldLine = Number(hunkMatch[1] || oldLine);
+          newLine = Number(hunkMatch[2] || newLine);
+          hunk = { header: line, rows: [] };
+          file.hunks.push(hunk);
+          continue;
+        }
+
+        if (!file || !hunk) {
+          continue;
+        }
+
+        if (line.startsWith('\\ No newline at end of file')) {
+          continue;
+        }
+
+        const prefix = line[0];
+        const content = line.slice(1);
+
+        if (prefix === ' ') {
+          hunk.rows.push({
+            type: 'context',
+            old: createLine(content, oldLine++, 'context'),
+            new: createLine(content, newLine++, 'context')
+          });
+        } else if (prefix === '-') {
+          hunk.rows.push({
+            type: 'delete',
+            old: createLine(content, oldLine++, 'old'),
+            new: null
+          });
+          file.deletions++;
+        } else if (prefix === '+') {
+          const previous = hunk.rows[hunk.rows.length - 1];
+          if (previous?.type === 'delete' && !previous.new) {
+            previous.type = 'change';
+            previous.new = createLine(content, newLine++, 'new');
+            markInlineChanges(previous.old, previous.new);
+          } else {
+            hunk.rows.push({
+              type: 'add',
+              old: null,
+              new: createLine(content, newLine++, 'new')
+            });
+          }
+          file.additions++;
+        }
+      }
+
+      return files.filter((item) => item.hunks.length);
+    }
+
+    function normalizeDiffLine(line) {
+      return line
+        .replace(/^[\u2212\u2010\u2011\u2012\u2013\u2014\u2015]/, '-')
+        .replace(/^diff [\u2212\u2010\u2011\u2012\u2013\u2014\u2015]{2}git\b/, 'diff --git');
+    }
+
+    function createFile(name) {
+      return {
+        name,
+        additions: 0,
+        deletions: 0,
+        hunks: []
+      };
+    }
+
+    function createLine(text, number, kind) {
+      return {
+        text,
+        number,
+        kind,
+        ranges: []
+      };
+    }
+
+    function markInlineChanges(oldLine, newLine) {
+      const oldText = oldLine.text;
+      const newText = newLine.text;
+      let start = 0;
+      const oldLength = oldText.length;
+      const newLength = newText.length;
+
+      while (start < oldLength && start < newLength && oldText[start] === newText[start]) {
+        start++;
+      }
+
+      let oldEnd = oldLength - 1;
+      let newEnd = newLength - 1;
+      while (oldEnd >= start && newEnd >= start && oldText[oldEnd] === newText[newEnd]) {
+        oldEnd--;
+        newEnd--;
+      }
+
+      oldLine.ranges = oldEnd >= start ? [[start, oldEnd + 1]] : [];
+      newLine.ranges = newEnd >= start ? [[start, newEnd + 1]] : [];
+    }
+
+    function renderFile(file) {
+      const section = document.createElement('article');
+      section.className = 'file';
+
+      const header = document.createElement('header');
+      header.className = 'file-header';
+      header.innerHTML = `
+        <span class="file-name"></span>
+        <span class="file-counts">+${file.additions} / -${file.deletions}</span>
+      `;
+      header.querySelector('.file-name').textContent = file.name;
+
+      const paneHead = document.createElement('div');
+      paneHead.className = 'pane-head';
+      paneHead.innerHTML = '<div class="pane-title">Before</div><div class="pane-title">After</div>';
+
+      const body = document.createElement('div');
+      body.className = 'diff-body';
+
+      for (const hunk of file.hunks) {
+        body.appendChild(renderPair(renderHunk(hunk.header), renderHunk(hunk.header)));
+        for (const row of hunk.rows) {
+          body.appendChild(renderPair(
+            renderLine(row.old, row.new ? '' : 'placeholder'),
+            renderLine(row.new, row.old ? '' : 'placeholder')
+          ));
+        }
+      }
+
+      section.append(header, paneHead, body);
+      return section;
+    }
+
+    function renderPair(leftContent, rightContent) {
+      const pair = document.createElement('div');
+      pair.className = 'pair-row';
+
+      const leftCell = document.createElement('div');
+      const rightCell = document.createElement('div');
+      leftCell.className = 'cell';
+      rightCell.className = 'cell';
+
+      leftCell.appendChild(leftContent);
+      rightCell.appendChild(rightContent);
+      pair.append(leftCell, rightCell);
+      return pair;
+    }
+
+    function renderHunk(header) {
+      const row = document.createElement('div');
+      row.className = 'hunk';
+      row.innerHTML = '<span></span><span></span>';
+      row.children[1].textContent = header;
+      return row;
+    }
+
+    function renderLine(line, fallbackClass) {
+      const row = document.createElement('div');
+      const classNames = ['row'];
+      if (line?.kind === 'old') classNames.push('old');
+      if (line?.kind === 'new') classNames.push('new');
+      if (!line && fallbackClass) classNames.push(fallbackClass);
+      row.className = classNames.join(' ');
+
+      const number = document.createElement('div');
+      number.className = 'line-no';
+      number.textContent = line ? line.number : '';
+
+      const code = document.createElement('div');
+      code.className = 'code';
+      if (line) {
+        appendMarkedText(code, line.text, line.ranges, line.kind === 'old' ? 'mark-old' : 'mark-new');
+      }
+
+      row.append(number, code);
+      return row;
+    }
+
+    function appendMarkedText(container, text, ranges, markClass) {
+      if (!ranges.length) {
+        container.textContent = text || ' ';
+        return;
+      }
+
+      let cursor = 0;
+      for (const [start, end] of ranges) {
+        if (start > cursor) {
+          container.append(document.createTextNode(text.slice(cursor, start)));
+        }
+        const mark = document.createElement('span');
+        mark.className = markClass;
+        mark.textContent = text.slice(start, end);
+        container.append(mark);
+        cursor = end;
+      }
+      if (cursor < text.length) {
+        container.append(document.createTextNode(text.slice(cursor)));
+      }
+      if (!text) {
+        container.textContent = ' ';
+      }
+    }
+  </script>
+</body>
+</html>

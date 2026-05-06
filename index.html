@@ -579,7 +579,7 @@
           file.name = newFileMatch[1];
         }
 
-        const hunkMatch = line.match(/^@@(?:\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?)?(?:\s.*@@)?$/);
+        const hunkMatch = line.match(/^@@(?:\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?)?\s+@@(?:\s.*)?$/);
         if (hunkMatch) {
           if (!file) {
             file = createFile('Untitled file');
